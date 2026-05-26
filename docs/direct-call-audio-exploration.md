@@ -101,6 +101,79 @@ StepFun/AI 声音
 
 如果目标只是继续做现场演示，可以先探索路线 D，用有线或虚拟声卡替代空气传播；但它不能代表最终产品架构。
 
+## 云通信号码怎么执行
+
+云通信号码的执行方式是：向云通信平台购买或配置一个真实电话号码，把这个号码的来电/外呼事件绑定到我们的公网后端。电话接通后，云平台通过 WebSocket 把电话音频流推给我们的后端；我们的后端再把音频桥接到 StepFun Realtime，并把 AI 返回的音频写回这条电话流。
+
+典型流程：
+
+```text
+用户/被叫手机
+  -> 云通信平台号码
+  -> 平台回调我们的 HTTPS Webhook
+  -> 平台和我们的 WSS 媒体端点建立双向音频流
+  -> 我们的媒体桥转码/重采样后连接 StepFun Realtime
+  -> StepFun 输出音频
+  -> 我们的媒体桥转回电话侧格式
+  -> 云通信平台播放给电话对端
+```
+
+以 Twilio 为例，双向 Media Streams 使用 `<Connect><Stream>` 建立 WebSocket。电话侧发送的是 `media` 消息；我们的服务也可以发送 `media` 消息把音频播放回电话。Twilio 的回传音频要求 `audio/x-mulaw`、8kHz、base64 payload，并支持 `clear` 清空已经排队的播放音频，适合做用户打断。
+
+以 Telnyx 为例，可以在拨号、接听或 streaming start 时设置 `stream_url`，并使用 bidirectional media streaming。Telnyx 支持 PCMU、PCMA、G722、OPUS、AMR-WB、L16 等双向媒体 codec，其中 L16 对 AI 语音桥接更友好，因为它更接近线性 PCM。
+
+这条路线需要我们新增：
+
+- 一个公网 Node.js 后端：接收 Webhook 和 WSS 媒体流。
+- 一个电话媒体桥：电话 codec 和 StepFun PCM 之间互转。
+- 通话会话管理：接通、AI 开场、持续对话、打断、挂断、日志。
+- 安全和合规：签名验证、密钥管理、通话告知、录音/转写策略。
+
+## SIP 线路怎么执行
+
+SIP 线路的执行方式是：先有一个 SIP trunk 或 SIP 运营商线路，把 PSTN 电话接进我们的电话服务器，例如 Asterisk 或 FreeSWITCH。电话服务器负责 SIP/RTP 层的接通、路由和媒体处理；我们的 AI 媒体桥再从电话服务器拿音频并写回音频。
+
+典型流程：
+
+```text
+用户/被叫手机
+  -> SIP trunk / 运营商
+  -> Asterisk 或 FreeSWITCH
+  -> AudioSocket / 自定义模块 / RTP/WebSocket 媒体桥
+  -> StepFun Realtime
+  -> 媒体桥
+  -> Asterisk 或 FreeSWITCH
+  -> SIP trunk / 运营商
+  -> 电话对端
+```
+
+以 Asterisk 为例，`AudioSocket()` 可以把通道音频作为 16-bit、8kHz、mono PCM 发给 TCP 服务，同时也从这个 socket 接收 PCM 并送回通话通道。也就是说，Asterisk 可以作为电话世界和 AI 媒体桥之间的中间层。
+
+SIP 路线通常需要：
+
+- SIP trunk：负责真实号码和 PSTN 互通。
+- Asterisk/FreeSWITCH：负责接听、拨号、路由、转接、录音、坐席等电话能力。
+- 媒体桥：把 PBX 侧音频接到 StepFun Realtime。
+- 网络运维：公网 IP、TLS/SRTP、NAT、防火墙、端口、监控。
+
+这条路线控制力最强，但第一版复杂度明显高于云通信号码。
+
+## 推荐实施顺序
+
+第一版推荐选云通信双向媒体流，而不是先上 SIP/Asterisk。理由是云通信路线更少电话系统运维，能最快验证“真实电话一接通就是 AI”。推荐先做入站电话：用户打到云通信号码，平台接通后立刻连我们的 WSS 媒体桥，AI 先说第一句；跑通后再扩展外呼。
+
+最小 PoC 范围：
+
+1. 申请一个支持双向媒体流的云通信号码。
+2. 部署一个公网 Node.js 服务，提供 `/voice/webhook` 和 `/voice/media`。
+3. `/voice/webhook` 返回连接双向媒体流的指令。
+4. `/voice/media` 收电话音频，转成 StepFun Realtime 输入。
+5. StepFun `response.audio.delta` 转成电话侧 codec，发回云平台。
+6. 接通后立即生成 AI 开场白。
+7. 实现挂断、错误日志和最小打断。
+
+如果这个 PoC 成功，再决定是否需要 SIP/Asterisk。只有在需要自控号码路由、坐席系统、复杂转接、已有 PBX 集成或国内运营商线路时，SIP 路线才更值得投入。
+
 ## 需要确认的问题
 
 下一步最关键的问题是：探索分支是否必须继续使用当前这台 Android 手机和它的 SIM/联系人拨号，还是可以接受换成云通信号码或 SIP 线路。
@@ -111,3 +184,6 @@ StepFun/AI 声音
 - Android audio input sharing: https://developer.android.com/guide/topics/media/sharing-audio-input
 - Android Telecom framework: https://developer.android.com/develop/connectivity/telecom
 - Twilio Media Streams: https://www.twilio.com/docs/voice/media-streams
+- Twilio Media Stream WebSocket messages: https://www.twilio.com/docs/voice/media-streams/websocket-messages
+- Telnyx media streaming: https://developers.telnyx.com/docs/voice/programmable-voice/media-streaming
+- Asterisk AudioSocket: https://docs.asterisk.org/Latest_API/API_Documentation/Dialplan_Applications/AudioSocket/
