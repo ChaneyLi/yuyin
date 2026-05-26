@@ -1,0 +1,34 @@
+{
+  "name": "step-audio-2-voice-lab",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5174",
+    "build": "tsc -b && vite build",
+    "test": "vitest run",
+    "preview": "vite preview --host 127.0.0.1",
+    "phone:check": "node scripts/phone-demo-control.mjs check",
+    "phone:dial": "node scripts/phone-demo-control.mjs dial",
+    "phone:call": "node scripts/phone-demo-control.mjs call",
+    "phone:hangup": "node scripts/phone-demo-control.mjs hangup",
+    "phone:speaker": "node scripts/phone-demo-control.mjs speaker",
+    "phone:auto-demo": "node scripts/auto-phone-demo.mjs"
+  },
+  "dependencies": {
+    "@vitejs/plugin-react": "^5.1.1",
+    "lucide-react": "^0.556.0",
+    "react": "^19.2.1",
+    "react-dom": "^19.2.1",
+    "vite": "^7.2.5",
+    "ws": "^8.20.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.7",
+    "@types/react-dom": "^19.2.3",
+    "@types/ws": "^8.18.1",
+    "jsdom": "^27.3.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.0.14"
+  }
+}
