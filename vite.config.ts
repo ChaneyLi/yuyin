@@ -4,6 +4,7 @@ import WebSocket, { WebSocketServer } from 'ws'
 import { normalizeCloseCode } from './src/lib/ws-close-code'
 import { resolveRealtimeEndpoint } from './src/lib/realtime-endpoint'
 import { resolveProxyApiKey } from './src/lib/proxy-auth'
+import { registerCloudVoiceBridge } from './src/lib/cloud-voice-bridge'
 import {
   normalizeClientMessageForUpstream,
   rawWsMessageToText,
@@ -19,6 +20,8 @@ export default defineConfig({
         if (!server.httpServer) {
           return
         }
+
+        registerCloudVoiceBridge(server)
 
         const phoneDemoClients = new Set<{ write: (chunk: string) => void }>()
         let phoneDemoState: { status: string; message?: string; updatedAt?: string } = { status: 'idle' }

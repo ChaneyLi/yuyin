@@ -13,7 +13,8 @@
     "phone:call": "node scripts/phone-demo-control.mjs call",
     "phone:hangup": "node scripts/phone-demo-control.mjs hangup",
     "phone:speaker": "node scripts/phone-demo-control.mjs speaker",
-    "phone:auto-demo": "node scripts/auto-phone-demo.mjs"
+    "phone:auto-demo": "node scripts/auto-phone-demo.mjs",
+    "phone:cloud-bridge": "vite --host 0.0.0.0 --port 5175"
   },
   "dependencies": {
     "@vitejs/plugin-react": "^5.1.1",
