@@ -41,6 +41,7 @@ Asterisk Docker 容器会通过 `host.docker.internal:9092` 连接这个 bridge�
 - `ASTERISK_STEPFUN_INSTRUCTIONS`：StepFun 会话提示词。
 - `ASTERISK_VAD_THRESHOLD`：默认 `600`。
 - `ASTERISK_VAD_SILENCE_MS`：默认 `650`。
+- `ASTERISK_AUDIOSOCKET_FRAME_MS`：默认 `20`，控制 bridge 写回 Asterisk 的音频帧间隔。
 
 ## 3. 启动本地 Asterisk
 
@@ -161,6 +162,13 @@ Executing [6000@from-internal:4] AudioSocket(...)
 - 看 Asterisk 终端是否能连到 `host.docker.internal:9092`。
 - 确认 `STEPFUN_API_KEY` 有效且有 `step-audio-2` 权限。
 - Docker 本机 softphone 场景下，Asterisk 需要对 Linphone 广告 `127.0.0.1`，否则 SDP/Contact 会暴露容器 IP，Linphone 可能收不到媒体或最终 ACK。
+
+如果能听到 AI 但声音一卡一卡：
+
+- 看 Asterisk 日志是否出现 `translate.c:424 framein: Out of buffer space`。
+- StepFun 返回的音频 delta 可能是几百毫秒的大块 PCM，bridge 必须拆成约 20ms 的 `slin8` 小帧，并按真实时间写回 Asterisk。
+- 默认 `ASTERISK_AUDIOSOCKET_FRAME_MS=20`。如果某个 SIP 线路有不同 packetization 要求，再小幅调整这个值。
+- 修正后合成客户端验证到每个返回音频 payload 为 `320 bytes`，即 8 kHz PCM16 的 160 sample / 20ms。
 
 如果能听到开场白但后续不回复：
 

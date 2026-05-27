@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest'
 import {
   ASTERISK_AUDIOSOCKET_KIND,
   audioSocketKindToSampleRate,
+  chunkPcm16AudioSocketFrames,
   decodeAudioSocketFrames,
   encodeAudioSocketFrame,
   sampleRateToAudioSocketKind,
@@ -63,5 +64,29 @@ describe('Asterisk AudioSocket protocol helpers', () => {
         payload: new Uint8Array(65_536),
       }),
     ).toThrow('AudioSocket payload is too large')
+  })
+
+  test('chunks outgoing PCM into 20ms AudioSocket frames', () => {
+    const samples = Int16Array.from({ length: 400 }, (_, index) => index)
+
+    const frames = chunkPcm16AudioSocketFrames({
+      samples,
+      sampleRate: 8000,
+      frameDurationMs: 20,
+    })
+
+    expect(frames).toHaveLength(3)
+    expect(frames.map((frame) => frame.kind)).toEqual([
+      ASTERISK_AUDIOSOCKET_KIND.slin8,
+      ASTERISK_AUDIOSOCKET_KIND.slin8,
+      ASTERISK_AUDIOSOCKET_KIND.slin8,
+    ])
+    expect(frames.map((frame) => frame.payload.byteLength)).toEqual([320, 320, 160])
+    expect(new Int16Array(frames[0].payload.buffer, frames[0].payload.byteOffset, 4)).toEqual(
+      Int16Array.from([0, 1, 2, 3]),
+    )
+    expect(new Int16Array(frames[2].payload.buffer, frames[2].payload.byteOffset, 4)).toEqual(
+      Int16Array.from([320, 321, 322, 323]),
+    )
   })
 })

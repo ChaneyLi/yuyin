@@ -19,6 +19,12 @@ export type AudioSocketFrame = {
   payload: Uint8Array
 }
 
+type ChunkPcm16AudioSocketFramesOptions = {
+  samples: Int16Array
+  sampleRate: number
+  frameDurationMs?: number
+}
+
 const kindToSampleRate = new Map<number, number>([
   [ASTERISK_AUDIOSOCKET_KIND.slin8, 8000],
   [ASTERISK_AUDIOSOCKET_KIND.slin12, 12000],
@@ -80,4 +86,28 @@ export function sampleRateToAudioSocketKind(sampleRate: number): number {
     }
   }
   throw new Error(`Unsupported AudioSocket sample rate: ${sampleRate}`)
+}
+
+export function chunkPcm16AudioSocketFrames({
+  samples,
+  sampleRate,
+  frameDurationMs = 20,
+}: ChunkPcm16AudioSocketFramesOptions): AudioSocketFrame[] {
+  if (frameDurationMs <= 0) {
+    throw new Error('AudioSocket frame duration must be positive')
+  }
+
+  const kind = sampleRateToAudioSocketKind(sampleRate)
+  const samplesPerFrame = Math.max(1, Math.round((sampleRate * frameDurationMs) / 1000))
+  const frames: AudioSocketFrame[] = []
+
+  for (let offset = 0; offset < samples.length; offset += samplesPerFrame) {
+    const chunk = samples.slice(offset, Math.min(offset + samplesPerFrame, samples.length))
+    frames.push({
+      kind,
+      payload: new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength),
+    })
+  }
+
+  return frames
 }

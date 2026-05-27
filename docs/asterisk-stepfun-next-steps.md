@@ -142,6 +142,21 @@ Registrar URI: sip:127.0.0.1:5060;transport=udp
 - PJSIP AOR 名称必须匹配入站 REGISTER 的 `To:` 用户名，所以本地分机 AOR 使用 `1001`、`1002`，不使用 `1001-aor`、`1002-aor`。
 - Docker 本机 softphone 场景下，Asterisk transport 广告 `external_media_address=127.0.0.1` 和 `external_signaling_address=127.0.0.1`，并且不要把 Docker host 的 `192.168.65.1` 归入 `local_net`，否则 Linphone 会看到容器 IP，导致 SIP ACK/媒体路径异常。
 
+## 2026-05-27 音频卡顿修正
+
+问题现象：拨通后能听到 AI，但声音断续、卡顿、不清楚。
+
+定位证据：
+
+- Asterisk 日志出现 `translate.c:424 framein: Out of buffer space`。
+- bridge 日志里 StepFun 返回的首个出站音频块约 `samples=3840`，在 8 kHz 下约等于 480ms。
+
+根因判断：bridge 把 StepFun 的大块 PCM 直接写回 AudioSocket。电话链路更适合稳定的 20ms 小帧，否则 Asterisk 转码和播放缓冲会被突发大包冲击。
+
+修正：bridge 现在把 StepFun PCM 拆成 `ASTERISK_AUDIOSOCKET_FRAME_MS` 控制的小帧，默认 20ms，并用队列按真实时间写回 Asterisk。
+
+验证：合成 AudioSocket 客户端收到的返回音频 payload 稳定为 `320 bytes`，即 8 kHz PCM16 的 160 sample / 20ms；bridge 日志显示 `outbound audio frames=... rate=8000 samples=160`。
+
 ## 并行要做的线路供应商问题
 
 技术 PoC 开发同时，可以去问供应商：

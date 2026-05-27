@@ -4,9 +4,9 @@ import WebSocket from 'ws'
 import {
   ASTERISK_AUDIOSOCKET_KIND,
   audioSocketKindToSampleRate,
+  chunkPcm16AudioSocketFrames,
   decodeAudioSocketFrames,
   encodeAudioSocketFrame,
-  sampleRateToAudioSocketKind,
 } from '../src/lib/asterisk-audiosocket'
 import { updateLocalVad, type LocalVadState } from '../src/lib/local-vad'
 import { resolveRealtimeEndpoint } from '../src/lib/realtime-endpoint'
@@ -28,6 +28,7 @@ type BridgeOptions = {
   vadThreshold: number
   vadSilenceMs: number
   minSpeechChunks: number
+  outboundFrameDurationMs: number
 }
 
 function base64ToPcm16(base64: string): Int16Array {
@@ -41,10 +42,6 @@ function pcm16ToBase64(samples: Int16Array): string {
 
 function payloadToPcm16(payload: Uint8Array): Int16Array {
   return new Int16Array(payload.buffer.slice(payload.byteOffset, payload.byteOffset + payload.byteLength))
-}
-
-function pcm16ToPayload(samples: Int16Array): Uint8Array {
-  return new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength)
 }
 
 function buildSessionUpdate(options: BridgeOptions) {
@@ -90,6 +87,7 @@ function buildOptions(): BridgeOptions {
     vadThreshold: envNumber('ASTERISK_VAD_THRESHOLD', 600),
     vadSilenceMs: envNumber('ASTERISK_VAD_SILENCE_MS', 650),
     minSpeechChunks: envNumber('ASTERISK_MIN_SPEECH_CHUNKS', 8),
+    outboundFrameDurationMs: envNumber('ASTERISK_AUDIOSOCKET_FRAME_MS', 20),
   }
 }
 
@@ -106,6 +104,8 @@ class AudioSocketStepFunSession {
   private mediaClockMs = 0
   private inboundAudioFrames = 0
   private outboundAudioFrames = 0
+  private outboundAudioQueue: Uint8Array[] = []
+  private outboundAudioTimer: ReturnType<typeof setTimeout> | undefined
 
   constructor(
     private readonly callSocket: net.Socket,
@@ -213,6 +213,7 @@ class AudioSocketStepFunSession {
     if (this.responseActive && rms >= this.options.vadThreshold) {
       this.sendUpstream({ type: 'response.cancel' })
       this.responseActive = false
+      this.clearOutboundAudioQueue()
     }
 
     const stepFunPcm =
@@ -234,7 +235,11 @@ class AudioSocketStepFunSession {
       lastSpeechAt: nextVadState.shouldCommit ? 0 : nextVadState.lastSpeechAt,
     }
 
-    if (nextVadState.shouldCommit && this.audioChunksSinceCommit >= this.options.minSpeechChunks && !this.responseActive) {
+    if (
+      nextVadState.shouldCommit &&
+      this.audioChunksSinceCommit >= this.options.minSpeechChunks &&
+      !this.responseActive
+    ) {
       console.log(`[audiosocket] committing caller audio frames=${this.audioChunksSinceCommit}`)
       this.sendUpstream({ type: 'input_audio_buffer.commit' })
       this.sendUpstream({ type: 'response.create' })
@@ -273,19 +278,52 @@ class AudioSocketStepFunSession {
       this.options.outgoingSampleRate === STEPFUN_SAMPLE_RATE
         ? stepFunPcm
         : resamplePcm16Linear(stepFunPcm, STEPFUN_SAMPLE_RATE, this.options.outgoingSampleRate)
-    const kind = sampleRateToAudioSocketKind(this.options.outgoingSampleRate)
-    const payload = pcm16ToPayload(outgoingPcm)
-    const frame = encodeAudioSocketFrame({ kind, payload })
-    this.callSocket.write(Buffer.from(frame.buffer, frame.byteOffset, frame.byteLength))
+    const frames = chunkPcm16AudioSocketFrames({
+      samples: outgoingPcm,
+      sampleRate: this.options.outgoingSampleRate,
+      frameDurationMs: this.options.outboundFrameDurationMs,
+    })
+    for (const frame of frames) {
+      this.outboundAudioQueue.push(encodeAudioSocketFrame(frame))
+    }
+    this.pumpOutboundAudio()
+  }
+
+  private pumpOutboundAudio() {
+    if (this.outboundAudioTimer || this.callSocket.destroyed) {
+      return
+    }
+
+    const nextFrame = this.outboundAudioQueue.shift()
+    if (!nextFrame) {
+      return
+    }
+
+    this.callSocket.write(Buffer.from(nextFrame.buffer, nextFrame.byteOffset, nextFrame.byteLength))
     this.outboundAudioFrames += 1
     if (this.outboundAudioFrames === 1 || this.outboundAudioFrames % 100 === 0) {
       console.log(
-        `[audiosocket] outbound audio frames=${this.outboundAudioFrames} rate=${this.options.outgoingSampleRate} samples=${outgoingPcm.length}`,
+        `[audiosocket] outbound audio frames=${this.outboundAudioFrames} rate=${this.options.outgoingSampleRate} samples=${Math.round(
+          (this.options.outgoingSampleRate * this.options.outboundFrameDurationMs) / 1000,
+        )} queued=${this.outboundAudioQueue.length}`,
       )
+    }
+    this.outboundAudioTimer = setTimeout(() => {
+      this.outboundAudioTimer = undefined
+      this.pumpOutboundAudio()
+    }, this.options.outboundFrameDurationMs)
+  }
+
+  private clearOutboundAudioQueue() {
+    this.outboundAudioQueue = []
+    if (this.outboundAudioTimer) {
+      clearTimeout(this.outboundAudioTimer)
+      this.outboundAudioTimer = undefined
     }
   }
 
   private close() {
+    this.clearOutboundAudioQueue()
     this.upstream?.close()
     if (!this.callSocket.destroyed) {
       this.callSocket.end()
