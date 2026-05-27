@@ -1,8 +1,6 @@
 services:
   asterisk:
-    build:
-      context: .
-      dockerfile: docker/asterisk/Dockerfile
+    image: ghcr.io/andrius/asterisk:latest
     container_name: yuyin-asterisk
     ports:
       - "5060:5060/udp"

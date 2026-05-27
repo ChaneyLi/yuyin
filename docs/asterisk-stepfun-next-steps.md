@@ -39,7 +39,6 @@ SIP softphone
 config/asterisk/extensions.conf
 config/asterisk/pjsip.conf
 config/asterisk/rtp.conf
-docker/asterisk/Dockerfile
 docker-compose.asterisk.yml
 scripts/asterisk-audiosocket-bridge.ts
 src/lib/asterisk-audiosocket.ts
@@ -96,10 +95,12 @@ Asterisk Dialplan 通过 `AudioSocket()` 连接这个地址。
 推荐 Linphone、Zoiper 或 MicroSIP。配置：
 
 ```text
-SIP Server: 127.0.0.1
 Username: 1001
 Password: 1001pass
+Domain: 127.0.0.1
 Transport: UDP
+Authentication ID: 1001
+Registrar URI: sip:127.0.0.1:5060;transport=udp
 ```
 
 拨号：
@@ -124,6 +125,22 @@ Transport: UDP
 - 拨 `6000` 后能听到 StepFun AI 开场白。
 - 用户说话后 AI 能继续对话。
 - 挂断后 bridge 和 Asterisk 会话都能释放。
+
+## 2026-05-27 阶段 0 进展
+
+已完成并验证：
+
+- Asterisk Docker 使用预构建镜像 `ghcr.io/andrius/asterisk:latest`，该镜像包含 `app_audiosocket.so`、`chan_audiosocket.so`、`res_audiosocket.so`。
+- Linphone 6.x 可用 `1001 / 1001pass` 注册到本地 Asterisk。
+- `1001` 拨 `6000` 后，Asterisk 能进入 `AudioSocket(...,host.docker.internal:9092)`。
+- Node bridge 能连接 StepFun Realtime，收到 `session.updated`，并触发 AI 开场白。
+- bridge 已打印入站音频帧和出站模型音频帧，证明 StepFun 音频已返回到 AudioSocket。
+- 合成 AudioSocket 客户端发送 8 kHz PCM16 中文语音后，StepFun 再次返回音频，证明开场白之后还可以继续对话。
+
+本次修正的两个关键点：
+
+- PJSIP AOR 名称必须匹配入站 REGISTER 的 `To:` 用户名，所以本地分机 AOR 使用 `1001`、`1002`，不使用 `1001-aor`、`1002-aor`。
+- Docker 本机 softphone 场景下，Asterisk transport 广告 `external_media_address=127.0.0.1` 和 `external_signaling_address=127.0.0.1`，并且不要把 Docker host 的 `192.168.65.1` 归入 `local_net`，否则 Linphone 会看到容器 IP，导致 SIP ACK/媒体路径异常。
 
 ## 并行要做的线路供应商问题
 

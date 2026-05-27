@@ -104,6 +104,8 @@ class AudioSocketStepFunSession {
   private vadState: LocalVadState = { heardSpeech: false, lastSpeechAt: 0 }
   private audioChunksSinceCommit = 0
   private mediaClockMs = 0
+  private inboundAudioFrames = 0
+  private outboundAudioFrames = 0
 
   constructor(
     private readonly callSocket: net.Socket,
@@ -130,6 +132,7 @@ class AudioSocketStepFunSession {
     })
 
     this.upstream.on('open', () => {
+      console.log('[audiosocket] StepFun upstream open')
       this.upstreamReady = true
       this.sendUpstream(buildSessionUpdate(this.options))
       this.sendUpstream({ type: 'input_audio_buffer.clear' })
@@ -139,7 +142,8 @@ class AudioSocketStepFunSession {
     })
 
     this.upstream.on('message', (message) => this.handleUpstreamMessage(message.toString()))
-    this.upstream.on('close', () => {
+    this.upstream.on('close', (code, reason) => {
+      console.log(`[audiosocket] StepFun upstream close code=${code} reason=${reason.toString() || '-'}`)
       this.upstreamReady = false
       this.callSocket.end()
     })
@@ -163,6 +167,7 @@ class AudioSocketStepFunSession {
     }
 
     this.openingSent = true
+    console.log('[audiosocket] sending opening line')
     for (const event of buildOpeningLineEvents(this.options.openingLine)) {
       this.sendUpstream(event)
     }
@@ -199,6 +204,12 @@ class AudioSocketStepFunSession {
     this.mediaClockMs += durationMs
 
     const rms = calculatePcm16Rms(callerPcm)
+    this.inboundAudioFrames += 1
+    if (this.inboundAudioFrames === 1 || this.inboundAudioFrames % 100 === 0) {
+      console.log(
+        `[audiosocket] inbound audio frames=${this.inboundAudioFrames} rate=${sampleRate} samples=${callerPcm.length} rms=${Math.round(rms)}`,
+      )
+    }
     if (this.responseActive && rms >= this.options.vadThreshold) {
       this.sendUpstream({ type: 'response.cancel' })
       this.responseActive = false
@@ -223,7 +234,8 @@ class AudioSocketStepFunSession {
       lastSpeechAt: nextVadState.shouldCommit ? 0 : nextVadState.lastSpeechAt,
     }
 
-    if (nextVadState.shouldCommit && this.audioChunksSinceCommit >= this.options.minSpeechChunks) {
+    if (nextVadState.shouldCommit && this.audioChunksSinceCommit >= this.options.minSpeechChunks && !this.responseActive) {
+      console.log(`[audiosocket] committing caller audio frames=${this.audioChunksSinceCommit}`)
       this.sendUpstream({ type: 'input_audio_buffer.commit' })
       this.sendUpstream({ type: 'response.create' })
       this.audioChunksSinceCommit = 0
@@ -239,13 +251,16 @@ class AudioSocketStepFunSession {
     }
 
     if (event.type === 'session.updated') {
+      console.log('[audiosocket] StepFun session updated')
       this.sessionUpdated = true
       this.maybeSendOpening()
     } else if (event.type === 'response.created') {
+      console.log('[audiosocket] StepFun response created')
       this.responseActive = true
     } else if (event.type === 'response.audio.delta' && event.delta) {
       this.sendAudioToAsterisk(event.delta)
     } else if (event.type === 'response.done') {
+      console.log('[audiosocket] StepFun response done')
       this.responseActive = false
     } else if (event.type === 'error') {
       console.error(`[audiosocket] StepFun error: ${message}`)
@@ -262,6 +277,12 @@ class AudioSocketStepFunSession {
     const payload = pcm16ToPayload(outgoingPcm)
     const frame = encodeAudioSocketFrame({ kind, payload })
     this.callSocket.write(Buffer.from(frame.buffer, frame.byteOffset, frame.byteLength))
+    this.outboundAudioFrames += 1
+    if (this.outboundAudioFrames === 1 || this.outboundAudioFrames % 100 === 0) {
+      console.log(
+        `[audiosocket] outbound audio frames=${this.outboundAudioFrames} rate=${this.options.outgoingSampleRate} samples=${outgoingPcm.length}`,
+      )
+    }
   }
 
   private close() {
