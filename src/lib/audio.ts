@@ -75,6 +75,49 @@ export function base64ToPcm16(input: string): Int16Array {
 }
 
 type ChunkCallback = (base64Pcm16: string, rms: number) => void
+type StreamerStartOptions = {
+  inputDeviceId?: string
+}
+
+export type AudioDeviceOption = {
+  deviceId: string
+  label: string
+}
+
+export function buildMicrophoneConstraints(inputDeviceId?: string): MediaStreamConstraints {
+  const audio: MediaTrackConstraints = {
+    channelCount: 1,
+    echoCancellation: true,
+    noiseSuppression: true,
+    autoGainControl: true,
+  }
+
+  if (inputDeviceId) {
+    audio.deviceId = { exact: inputDeviceId }
+  }
+
+  return { audio }
+}
+
+export function mediaDeviceOptions(
+  devices: Pick<MediaDeviceInfo, 'deviceId' | 'kind' | 'label'>[],
+  kind: MediaDeviceKind,
+  fallbackLabel: string,
+): AudioDeviceOption[] {
+  return [
+    { deviceId: '', label: '系统默认' },
+    ...devices
+      .filter((device) => device.kind === kind)
+      .map((device, index) => ({
+        deviceId: device.deviceId,
+        label: device.label || `${fallbackLabel} ${index + 1}`,
+      })),
+  ]
+}
+
+type AudioContextWithSinkId = AudioContext & {
+  setSinkId?: (sinkId: string) => Promise<void>
+}
 
 export class MicrophonePcmStreamer {
   private audioContext: AudioContext | null = null
@@ -82,7 +125,7 @@ export class MicrophonePcmStreamer {
   private source: MediaStreamAudioSourceNode | null = null
   private processor: ScriptProcessorNode | null = null
 
-  async start(onChunk: ChunkCallback) {
+  async start(onChunk: ChunkCallback, options: StreamerStartOptions = {}) {
     if (this.mediaStream) {
       return
     }
@@ -92,14 +135,7 @@ export class MicrophonePcmStreamer {
     if (this.audioContext.state === 'suspended') {
       await this.audioContext.resume()
     }
-    this.mediaStream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        channelCount: 1,
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-      },
-    })
+    this.mediaStream = await navigator.mediaDevices.getUserMedia(buildMicrophoneConstraints(options.inputDeviceId))
 
     this.source = this.audioContext.createMediaStreamSource(this.mediaStream)
     this.processor = this.audioContext.createScriptProcessor(1024, 1, 1)
@@ -136,14 +172,23 @@ export class Pcm16StreamPlayer {
   private audioContext: AudioContext | null = null
   private nextStartTime = 0
   private sources = new Set<AudioBufferSourceNode>()
+  private outputDeviceId = ''
 
   constructor(private readonly sampleRate = OUTPUT_SAMPLE_RATE) {}
+
+  async setOutputDevice(outputDeviceId: string) {
+    this.outputDeviceId = outputDeviceId
+    if (this.audioContext) {
+      await this.applyOutputDevice()
+    }
+  }
 
   async appendBase64(base64Pcm16: string) {
     const AudioContextCtor = window.AudioContext || window.webkitAudioContext
     if (!this.audioContext) {
       this.audioContext = new AudioContextCtor()
       this.nextStartTime = this.audioContext.currentTime
+      await this.applyOutputDevice()
     }
 
     if (this.audioContext.state === 'suspended') {
@@ -165,6 +210,18 @@ export class Pcm16StreamPlayer {
       this.sources.delete(source)
     }
     source.start(startAt)
+  }
+
+  private async applyOutputDevice() {
+    const audioContext = this.audioContext as AudioContextWithSinkId | null
+    if (!audioContext || typeof audioContext.setSinkId !== 'function') {
+      if (this.outputDeviceId) {
+        throw new Error('当前浏览器不支持为 Web Audio 单独选择输出设备。请在系统声音设置里切换默认输出。')
+      }
+      return
+    }
+
+    await audioContext.setSinkId(this.outputDeviceId || 'default')
   }
 
   clear() {

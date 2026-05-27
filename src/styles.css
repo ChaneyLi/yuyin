@@ -225,6 +225,11 @@ h2 {
   min-height: 42px;
 }
 
+.full-width-button {
+  width: 100%;
+  margin-bottom: 14px;
+}
+
 .primary-button {
   background: #0f766e;
   color: #ffffff;
@@ -242,6 +247,13 @@ h2 {
   gap: 7px;
   margin: 14px 0 0;
   color: #5b756f;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.device-note {
+  margin: -4px 0 14px;
+  color: #9d2b24;
   font-size: 13px;
   line-height: 1.45;
 }

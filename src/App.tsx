@@ -6,6 +6,7 @@ import {
   Loader2,
   Mic,
   Radio,
+  RefreshCw,
   Settings,
   Shield,
   Square,
@@ -15,7 +16,7 @@ import {
   Waves,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { base64ToPcm16, MicrophonePcmStreamer, Pcm16StreamPlayer } from './lib/audio'
+import { base64ToPcm16, mediaDeviceOptions, MicrophonePcmStreamer, Pcm16StreamPlayer, type AudioDeviceOption } from './lib/audio'
 import { parseAutoDemoOptions } from './lib/auto-demo'
 import { buildManualCallOpeningLineRequest } from './lib/call-start'
 import { canStartVoiceCapture, VoiceStatus } from './lib/call-state'
@@ -68,6 +69,11 @@ export default function App() {
   const [eventLog, setEventLog] = useState<LogEntry[]>([])
   const [metrics, setMetrics] = useState<Metrics>({ audioBytes: 0 })
   const [error, setError] = useState('')
+  const [inputDeviceId, setInputDeviceId] = useState('')
+  const [outputDeviceId, setOutputDeviceId] = useState('')
+  const [inputDevices, setInputDevices] = useState<AudioDeviceOption[]>([{ deviceId: '', label: '系统默认' }])
+  const [outputDevices, setOutputDevices] = useState<AudioDeviceOption[]>([{ deviceId: '', label: '系统默认' }])
+  const [audioDeviceError, setAudioDeviceError] = useState('')
 
   const clientRef = useRef(new StepRealtimeClient())
   const recorderRef = useRef(new MicrophonePcmStreamer())
@@ -148,6 +154,44 @@ export default function App() {
     }).catch(() => {
       // The control endpoint only exists in the local Vite demo server.
     })
+  }
+
+  async function refreshAudioDevices() {
+    if (!navigator.mediaDevices?.enumerateDevices) {
+      setAudioDeviceError('当前浏览器不支持读取音频设备列表。')
+      return
+    }
+
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices()
+      setInputDevices(mediaDeviceOptions(devices, 'audioinput', '输入设备'))
+      setOutputDevices(mediaDeviceOptions(devices, 'audiooutput', '输出设备'))
+      setAudioDeviceError('')
+    } catch (deviceError) {
+      setAudioDeviceError(deviceError instanceof Error ? `无法读取音频设备：${deviceError.message}` : '无法读取音频设备。')
+    }
+  }
+
+  async function refreshAudioDevicesWithPermission() {
+    let permissionStream: MediaStream | null = null
+    try {
+      permissionStream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      await refreshAudioDevices()
+    } catch (deviceError) {
+      setAudioDeviceError(formatMediaError(deviceError))
+    } finally {
+      permissionStream?.getTracks().forEach((track) => track.stop())
+    }
+  }
+
+  async function selectOutputDevice(deviceId: string) {
+    setOutputDeviceId(deviceId)
+    try {
+      await playerRef.current.setOutputDevice(deviceId)
+      setAudioDeviceError('')
+    } catch (deviceError) {
+      setAudioDeviceError(deviceError instanceof Error ? deviceError.message : '无法切换输出设备。')
+    }
   }
 
   function clearConnectionTimer() {
@@ -317,7 +361,9 @@ export default function App() {
           audioBytes: current.audioBytes + base64ToPcm16(event.delta ?? '').byteLength,
         }))
       }
-      void playerRef.current.appendBase64(event.delta)
+      void playerRef.current.appendBase64(event.delta).catch((playbackError) => {
+        setAudioDeviceError(playbackError instanceof Error ? playbackError.message : '无法播放模型音频。')
+      })
     }
 
     if (event.type === 'response.done') {
@@ -433,26 +479,29 @@ export default function App() {
     clientRef.current.send({ type: 'input_audio_buffer.clear' })
     updateStatus('recording')
     try {
-      await recorderRef.current.start((base64Audio, rms) => {
-        audioChunkCountRef.current += 1
-        clientRef.current.send({ type: 'input_audio_buffer.append', audio: base64Audio })
-        if (conversationModeRef.current === 'realtime' && !autoCommitInProgressRef.current) {
-          const nextVadState = updateLocalVad(vadStateRef.current, {
-            now: performance.now(),
-            rms,
-            threshold: 0.015,
-            silenceMs: 900,
-          })
-          vadStateRef.current = {
-            heardSpeech: nextVadState.heardSpeech,
-            lastSpeechAt: nextVadState.lastSpeechAt,
+      await recorderRef.current.start(
+        (base64Audio, rms) => {
+          audioChunkCountRef.current += 1
+          clientRef.current.send({ type: 'input_audio_buffer.append', audio: base64Audio })
+          if (conversationModeRef.current === 'realtime' && !autoCommitInProgressRef.current) {
+            const nextVadState = updateLocalVad(vadStateRef.current, {
+              now: performance.now(),
+              rms,
+              threshold: 0.015,
+              silenceMs: 900,
+            })
+            vadStateRef.current = {
+              heardSpeech: nextVadState.heardSpeech,
+              lastSpeechAt: nextVadState.lastSpeechAt,
+            }
+            if (nextVadState.shouldCommit && audioChunkCountRef.current > 8) {
+              autoCommitInProgressRef.current = true
+              void finishRealtimeTurn()
+            }
           }
-          if (nextVadState.shouldCommit && audioChunkCountRef.current > 8) {
-            autoCommitInProgressRef.current = true
-            void finishRealtimeTurn()
-          }
-        }
-      })
+        },
+        { inputDeviceId },
+      )
       reportPhoneDemoStatus('listening-started')
     } catch (recordingError) {
       micActiveRef.current = false
@@ -506,6 +555,21 @@ export default function App() {
     updateStatus('thinking')
     commitAndRequestResponse()
   }
+
+  useEffect(() => {
+    void refreshAudioDevices()
+    if (!navigator.mediaDevices?.addEventListener) {
+      return
+    }
+
+    const handleDeviceChange = () => {
+      void refreshAudioDevices()
+    }
+    navigator.mediaDevices.addEventListener('devicechange', handleDeviceChange)
+    return () => {
+      navigator.mediaDevices.removeEventListener('devicechange', handleDeviceChange)
+    }
+  }, [])
 
   useEffect(() => {
     if (!autoDemoOptions.enabled || !autoDemoOptions.autoConnect || autoConnectStartedRef.current) {
@@ -589,6 +653,35 @@ export default function App() {
                 <option value="push-to-talk">按键说话，松开发送</option>
               </select>
             </label>
+
+            <label className="field">
+              <span><Mic size={14} /> 输入设备</span>
+              <select value={inputDeviceId} onChange={(event) => setInputDeviceId(event.target.value)} disabled={status === 'recording'}>
+                {inputDevices.map((device, index) => (
+                  <option key={`input-${device.deviceId || 'system'}-${index}`} value={device.deviceId}>
+                    {device.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="field">
+              <span><Volume2 size={14} /> 输出设备</span>
+              <select value={outputDeviceId} onChange={(event) => void selectOutputDevice(event.target.value)}>
+                {outputDevices.map((device, index) => (
+                  <option key={`output-${device.deviceId || 'system'}-${index}`} value={device.deviceId}>
+                    {device.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <button className="ghost-button full-width-button" type="button" onClick={() => void refreshAudioDevicesWithPermission()}>
+              <RefreshCw size={16} />
+              刷新音频设备
+            </button>
+
+            {audioDeviceError ? <p className="device-note">{audioDeviceError}</p> : null}
 
             <label className="field">
               <span>模型</span>
