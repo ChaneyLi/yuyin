@@ -134,6 +134,8 @@ src/lib/provider-gateway
 
 如果 StepFun 音频模型是硬约束，第一选择应改成国内 SIP trunk + Asterisk/FreeSWITCH 音频桥。阿里云 AICCS 可以作为后备路线，但不是当前硬约束下的最优解。
 
+详细方案见 [国内 SIP Trunk + Asterisk + StepFun 音频桥方案](./sip-stepfun-bridge-plan.md)。
+
 第二选择：腾讯云 TCCC 语音智能体。如果你后续更需要完整客服联络中心、坐席和工作台能力，可以并行评估。
 
 暂不推荐：继续用 Twilio 外呼中国大陆手机号；官方不支持。
