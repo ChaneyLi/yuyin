@@ -112,6 +112,30 @@ IPPBX SIP 中继 外呼线路
 2. 同时问运营商政企或云中继集成商：更可能给到自有 Asterisk 可接的线路。
 3. 腾讯云联络中心可以作为备选，但要确认媒体能否进入我们的 Asterisk，而不是只能进入 TCCC 平台。
 
+## 腾讯云 TCCC 单独判断
+
+腾讯云联络中心（TCCC）公开文档确认支持自有号码通过标准 SIP_TRUNK 接入，并支持呼入和呼出。它还支持三种通道对接模式：TCCC 提供 SIP 账号、公网 SIP 中继对接、线路运营商提供 SIP 注册账号。
+
+这说明腾讯云可以作为候选，但目前从公开文档看，它更像“把企业自有号码/线路接入腾讯云联络中心平台”，不一定等同于“腾讯云给我们一条可由自有 Asterisk 独立外呼并直接收发双向 RTP 的线路”。本项目要继续问清楚下面几个点：
+
+```text
+我们不是要把号码接进 TCCC 坐席台或 TCCC 语音智能体。
+我们需要自有 Asterisk/FreeSWITCH 作为呼叫控制和媒体处理节点。
+
+请确认：
+1. 是否支持我们的 Asterisk 直接作为 SIP trunk 客户端/对端发起外呼？
+2. 被叫接通后，RTP 媒体是否能直接到达我们的 Asterisk，而不是只进入 TCCC 座席/智能体平台？
+3. 是否允许我们把 RTP 实时桥接到自有 StepFun Realtime 音频模型，并把模型音频回注到同一路通话？
+4. 是否可以只申请测试通道，第一阶段仅呼叫企业自有测试手机号？
+5. 如果必须使用 TCCC SDK/API 呼出，是否有实时双向音频流接口可接入外部音频模型？
+```
+
+判断标准：
+
+- 如果腾讯云能提供“公网 SIP 中继对接”到我们的 Asterisk，并且双向 RTP 进出都在我们这里，适合继续 PoC。
+- 如果只能通过 TCCC PC 工作台、SDK Call、小程序外呼、预测式外呼或 TCCC 语音智能体承载媒体，就不适合当前 StepFun 音频直连方案。
+- 如果 TCCC 可以做号码合规、呼叫控制，但无法给实时媒体流，只能作为后续备选产品路线，不作为阶段 1 主线。
+
 ## 搜索关键词
 
 ```text
@@ -130,4 +154,6 @@ FreeSWITCH SIP trunk 国内线路
 - 阿里云语音 SIP 接入流程：https://help.aliyun.com/zh/vms/voice-sip-access-process
 - 腾讯云联络中心自有号码 SIP Trunk 对接：https://cloud.tencent.com/document/product/679/73527
 - 腾讯云联络中心语音通话能力：https://cloud.tencent.com/document/product/679/73386
+- 腾讯云联络中心 PC 端点击呼出：https://cloud.tencent.com/document/product/679/73534
+- 腾讯云联络中心语音智能体呼入：https://cloud.tencent.com/document/product/679/116221
 - 云中继 SIP Cloud Trunk 示例：https://www.yunzongji.cn/cloud-trunk.html
