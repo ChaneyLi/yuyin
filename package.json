@@ -14,7 +14,8 @@
     "phone:hangup": "node scripts/phone-demo-control.mjs hangup",
     "phone:speaker": "node scripts/phone-demo-control.mjs speaker",
     "phone:auto-demo": "node scripts/auto-phone-demo.mjs",
-    "phone:cloud-bridge": "vite --host 0.0.0.0 --port 5175"
+    "phone:cloud-bridge": "vite --host 0.0.0.0 --port 5175",
+    "asterisk:bridge": "tsx scripts/asterisk-audiosocket-bridge.ts"
   },
   "dependencies": {
     "@vitejs/plugin-react": "^5.1.1",
@@ -29,6 +30,7 @@
     "@types/react-dom": "^19.2.3",
     "@types/ws": "^8.18.1",
     "jsdom": "^27.3.0",
+    "tsx": "^4.22.3",
     "typescript": "^5.9.3",
     "vitest": "^4.0.14"
   }

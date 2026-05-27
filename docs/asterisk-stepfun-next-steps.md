@@ -31,15 +31,17 @@ SIP softphone
 
 ## 推荐执行顺序
 
-### 1. 在项目里新增本地 Asterisk PoC 配置
+### 1. 本地 Asterisk PoC 配置
 
-需要新增：
+当前探索分支已新增：
 
 ```text
 config/asterisk/extensions.conf
 config/asterisk/pjsip.conf
+config/asterisk/rtp.conf
+docker/asterisk/Dockerfile
 docker-compose.asterisk.yml
-scripts/asterisk-audiosocket-bridge.mjs
+scripts/asterisk-audiosocket-bridge.ts
 src/lib/asterisk-audiosocket.ts
 src/lib/asterisk-audiosocket.test.ts
 docs/asterisk-stepfun-local-poc.md
