@@ -157,6 +157,8 @@ Registrar URI: sip:127.0.0.1:5060;transport=udp
 
 验证：合成 AudioSocket 客户端收到的返回音频 payload 稳定为 `320 bytes`，即 8 kHz PCM16 的 160 sample / 20ms；bridge 日志显示 `outbound audio frames=... rate=8000 samples=160`。
 
+实听结果：2026-05-27 通过 Linphone 拨 `6000` 后，用户确认 AI 声音已经“非常通顺”。阶段 0 的本地音频链路可以视为通过，下一步应进入真实线路 PoC，而不是继续优化本地软电话路径。
+
 ## 并行要做的线路供应商问题
 
 技术 PoC 开发同时，可以去问供应商：
