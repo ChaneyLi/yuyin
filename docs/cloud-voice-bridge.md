@@ -71,6 +71,109 @@ https://voice-demo.example.com/voice/twilio/inbound
 wss://voice-demo.example.com/voice/twilio/media
 ```
 
+## 实操清单：第一通入站电话
+
+第一版建议先做入站电话，也就是“你拨打 Twilio 号码，AI 接电话”。这能最快验证电话线路媒体桥是否成立。
+
+### 1. 准备 Twilio 号码
+
+在 Twilio 控制台购买或选择一个支持 Voice 的电话号码。第一版不需要配置 SIP trunk，也不需要手机 AutoGLM。
+
+### 2. 暴露本地服务到公网
+
+Twilio 需要访问公网 HTTPS/WSS 地址。本地开发可以使用 ngrok、cloudflared tunnel、反向代理或正式部署。
+
+示例：
+
+```bash
+ngrok http 5175
+```
+
+得到类似：
+
+```text
+https://abc-123.ngrok-free.app
+```
+
+这个地址后面要填到 `VOICE_PUBLIC_URL`。
+
+### 3. 启动本项目电话桥
+
+开一个新的终端：
+
+```bash
+export STEPFUN_API_KEY='你的 StepFun key'
+export VOICE_PUBLIC_URL='https://abc-123.ngrok-free.app'
+export VOICE_OPENING_LINE='你好，我是 AI 电话助手。请问现在方便简单聊两句吗？'
+npm run phone:cloud-bridge
+```
+
+保持这个终端不要关闭。
+
+### 4. 本地确认 TwiML 正常
+
+```bash
+curl http://127.0.0.1:5175/voice/twilio/inbound
+```
+
+应该看到 `<Connect><Stream>`，并且 `Stream url` 指向 `wss://.../voice/twilio/media`。
+
+### 5. 配置 Twilio 入站 Webhook
+
+在 Twilio 控制台进入：
+
+```text
+Phone Numbers
+-> Manage
+-> Active numbers
+-> 选择你的号码
+-> Voice Configuration
+-> A call comes in
+```
+
+选择 `Webhook`，URL 填：
+
+```text
+https://abc-123.ngrok-free.app/voice/twilio/inbound
+```
+
+HTTP 方法用 `POST` 或 `GET` 都可以。
+
+### 6. 拨打 Twilio 号码
+
+用手机拨打这个 Twilio 号码。预期链路：
+
+```text
+手机拨入
+  -> Twilio 请求 /voice/twilio/inbound
+  -> Twilio 建立 /voice/twilio/media WebSocket
+  -> 本项目连接 StepFun Realtime
+  -> AI 先说 VOICE_OPENING_LINE
+  -> 你说话后，AI 继续回答
+```
+
+如果第一通电话能听到 AI 开场白，就说明已经绕过空气传播，电话线路媒体桥成立。
+
+## 第二步：外呼验证
+
+入站通了之后，再做“系统主动打给某个人”。这一步需要新增 Twilio Calls API 外呼脚本，逻辑是：
+
+```text
+本项目调用 Twilio Calls API
+  -> Twilio 外呼目标手机号
+  -> 对方接通
+  -> Twilio 请求 /voice/twilio/inbound
+  -> 同一套媒体桥接管通话
+```
+
+外呼前需要确认：
+
+- Twilio 账号是否允许拨打目标国家/地区。
+- 目标号码是否需要在 Trial 账号里先验证。
+- 是否需要合规提示，例如 AI 身份告知、录音/转写告知、拒接和退订机制。
+
+第一版先不外呼真人，建议先外呼自己的手机号码。
+
 ## 可配置环境变量
 
 - `STEPFUN_API_KEY`：必填。StepFun Realtime API key。
