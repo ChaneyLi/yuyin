@@ -116,6 +116,45 @@ Android 官方文档也体现了这个边界：
 
 不建议把 SIM/GoIP 当正式外呼线路。它可以验证媒体链路，但生产合规和风控风险高。
 
+## iPhone + Mac Continuity 备选路线
+
+如果换成 iPhone，并且电脑是 Mac，可以优先验证 Apple Continuity 的“通过 iPhone 在 Mac 上拨打和接听蜂窝电话”。这条路线和 iPhone Mirroring 不是一回事。
+
+Apple 官方文档显示：
+
+- iPhone Mirroring 可以在 Mac 上操作 iPhone，并且普通 iPhone 音频会通过 Mac 播放。
+- 但 iPhone Mirroring 不能访问 iPhone 摄像头和麦克风，包括电话。电话场景应改用 Mac 上的电话能力。
+- Apple 支持在 Mac、iPad、Apple Vision Pro 上通过 iPhone 拨打和接听 iPhone 蜂窝电话；Mac 和 iPhone 需要登录同一 Apple Account、在同一网络、打开对应设置。
+
+这意味着：
+
+```text
+iPhone 蜂窝网络
+  -> Apple Continuity / iPhone Cellular Calls
+  -> Mac Phone/FaceTime app
+  -> Mac 虚拟声卡/音频路由
+  -> StepFun
+  -> Mac 虚拟声卡/音频路由
+  -> Mac Phone/FaceTime app 麦克风输入
+  -> iPhone 蜂窝电话
+```
+
+如果这条链路验证成功，就可以不走 USB 声卡/蓝牙 HFP 网关。因为电话音频已经进入 Mac，虚拟声卡就能完整参与电脑内部路由。
+
+需要验证的点：
+
+1. Mac 能否通过 iPhone 成功拨打中国大陆手机号。
+2. Mac 电话/FaceTime app 能否把扬声器输出和麦克风输入切到虚拟声卡或聚合音频设备。
+3. 前端能否选择对应虚拟输入/输出设备。
+4. StepFun 输出是否能作为 Mac 电话/FaceTime app 的麦克风输入。
+5. 对方语音是否能进入 StepFun，且不会把 AI 自己的声音回采造成回声。
+
+判断：
+
+- 如果 Mac 电话 app 的音频设备可被虚拟声卡接管，这是当前最干净的无硬件桥方案。
+- 如果 Mac 电话 app 不允许可靠选择虚拟输入/输出，仍回到安卓/手机硬件音频桥方案。
+- iPhone Mirroring 只能辅助操作手机界面，不应作为电话音频桥主路径。
+
 ## 软件改动
 
 前端需要支持选择音频输入和输出设备：
@@ -156,3 +195,6 @@ Android 官方文档也体现了这个边界：
 - Android 音频输入共享：https://developer.android.com/media/platform/sharing-audio-input
 - Android MediaRecorder.AudioSource：https://developer.android.com/reference/android/media/MediaRecorder.AudioSource
 - Android 音视频播放捕获：https://developer.android.com/media/platform/av-capture
+- Apple iPhone Mirroring：https://support.apple.com/120421
+- Apple 在 Mac、iPad、Apple Vision Pro 上拨打和接听电话：https://support.apple.com/102405
+- Apple Mac Phone app 拨打和接听电话：https://support.apple.com/guide/phoneapp/phn28c9d643a/mac
