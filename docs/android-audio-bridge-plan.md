@@ -86,6 +86,20 @@ StepFun -> 电脑输出 -> 硬件桥 -> 手机通话上行
 
 因此，虚拟声卡能帮助调试和路由，但不能把“空气传播”直接变成“电话线路直连”。要去掉空气传播，仍然至少需要一个真实的手机通话音频入口/出口。
 
+### 为什么不能全用虚拟声卡
+
+全虚拟声卡方案成立的前提是：电话本身也在电脑里。例如 SIP 软电话、网页电话、VoIP 客户端都运行在电脑上，这时通话输入输出本来就是电脑音频，虚拟声卡可以完整接管路由。
+
+本项目当前不是这种情况。电话发生在安卓手机的蜂窝通话栈里，通话音频由手机基带、系统电话应用和 Android 音频策略控制。电脑上的虚拟声卡只存在于电脑操作系统里，不能直接跨到手机系统里读取“对方声音”，也不能直接写入手机的“电话麦克风上行”。
+
+Android 官方文档也体现了这个边界：
+
+- 语音通话与普通应用同时采集音频时，通话总是优先收到音频；普通应用要采集通话需要系统级能力，例如无障碍服务或带有 `CAPTURE_AUDIO_OUTPUT` 的预装特权应用。
+- `VOICE_CALL`、`VOICE_UPLINK`、`VOICE_DOWNLINK` 等电话通话音频源需要 `CAPTURE_AUDIO_OUTPUT` 权限，而该权限保留给系统组件，第三方应用不可用。
+- Android 的播放捕获机制主要针对允许被捕获的应用播放音频，不等于可以任意捕获蜂窝电话通话。
+
+所以不是“必须 USB 声卡”，而是“必须有一个真实的手机通话音频桥”。USB 声卡只是最容易被电脑识别、延迟最低、可调试性最好的方案之一。也可以换成蓝牙 HFP 网关、电话录音盒、专用手机耳麦接口盒，或者其他能把手机通话上行/下行变成电脑音频设备的硬件。
+
 ## 推荐硬件路径
 
 优先走有线方案：
@@ -139,3 +153,6 @@ StepFun -> 电脑输出 -> 硬件桥 -> 手机通话上行
 - MDN MediaDevices enumerateDevices：https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/enumerateDevices
 - MDN AudioContext setSinkId：https://developer.mozilla.org/en-US/docs/Web/API/AudioContext/setSinkId
 - MDN HTMLMediaElement setSinkId：https://developer.mozilla.org/en-US/docs/Web/API/HTMLMediaElement/setSinkId
+- Android 音频输入共享：https://developer.android.com/media/platform/sharing-audio-input
+- Android MediaRecorder.AudioSource：https://developer.android.com/reference/android/media/MediaRecorder.AudioSource
+- Android 音视频播放捕获：https://developer.android.com/media/platform/av-capture
